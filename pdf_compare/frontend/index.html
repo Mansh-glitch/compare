@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dover Document Comparator</title>
+    
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.5/babel.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+
+    <style>
+        /* CSS Reset & Basic Setup */
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        :root {
+            /* Dover Light Theme (Default) */
+            --bg-primary: #ffffff;
+            --bg-secondary: #f4f6f9;
+            --bg-tertiary: #e8edf3;
+            --text-primary: #121212;
+            --text-secondary: #5a6572;
+            --border-color: #d9e1e8;
+            --accent-primary: #005eb8; /* Dover Blue */
+            --accent-hover: #004a94;
+            --success: #108548;
+            --danger: #d92d20;
+            --warning: #f79009;
+            --shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+            --shadow-lg: 0 4px 12px rgba(0, 0, 0, 0.1);
+            --added-bg: rgba(16, 185, 129, 0.08);
+            --deleted-bg: rgba(239, 68, 68, 0.08);
+            --moved-bg: rgba(245, 158, 11, 0.08);
+            --highlight-added: rgba(16, 185, 129, 0.3);
+            --highlight-deleted: rgba(239, 68, 68, 0.3);
+            --highlight-moved: rgba(245, 158, 11, 0.3);
+        }
+
+        [data-theme="dark"] {
+            --bg-primary: #1a2129;
+            --bg-secondary: #232d37;
+            --bg-tertiary: #2c3844;
+            --text-primary: #e1e9f1;
+            --text-secondary: #94a3b8;
+            --border-color: #3c4a58;
+            --accent-primary: #007bff; /* Brighter blue for dark mode contrast */
+            --accent-hover: #0069d9;
+            --success: #28a745;
+            --danger: #dc3545;
+            --warning: #ffc107;
+            --shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+            --shadow-lg: 0 4px 12px rgba(0, 0, 0, 0.3);
+            --added-bg: rgba(40, 167, 69, 0.1);
+            --deleted-bg: rgba(220, 53, 69, 0.1);
+            --moved-bg: rgba(255, 193, 7, 0.1);
+            --highlight-added: rgba(40, 167, 69, 0.3);
+            --highlight-deleted: rgba(220, 53, 69, 0.3);
+            --highlight-moved: rgba(255, 193, 7, 0.3);
+        }
+
+        body { font-family: 'Open Sans', sans-serif; background: var(--bg-primary); color: var(--text-primary); transition: all 0.3s ease; }
+        #root { min-height: 100vh; display: flex; flex-direction: column; }
+
+        .btn {
+            background: var(--accent-primary); color: white; border: none; padding: 0.65rem 1.25rem;
+            border-radius: 6px; font-weight: 600; cursor: pointer; transition: all 0.2s ease; font-size: 0.9rem;
+            display: inline-flex; align-items: center; gap: 0.5rem;
+        }
+        .btn:hover:not(:disabled) { background: var(--accent-hover); }
+        .btn:disabled { opacity: 0.6; cursor: not-allowed; }
+
+        .modal-overlay {
+            position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0, 0, 0, 0.5);
+            backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center; z-index: 1000;
+        }
+        .upload-modal-content {
+            background: var(--bg-primary); padding: 2.5rem; border-radius: 8px; width: 90%;
+            max-width: 850px; box-shadow: var(--shadow-lg); text-align: center; position: relative;
+        }
+        .upload-logo { height: 40px; margin-bottom: 1.5rem; }
+        .upload-modal-content h1 { font-size: 1.75rem; margin-bottom: 0.5rem; }
+        .upload-modal-content p { color: var(--text-secondary); margin-bottom: 2.5rem; max-width: 550px; margin-inline: auto; }
+        .upload-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; margin-bottom: 2.5rem; }
+        .upload-area { border: 2px dashed var(--border-color); border-radius: 8px; padding: 2rem 1rem; transition: all 0.3s ease; background: var(--bg-secondary); cursor: pointer; display: flex; flex-direction: column; justify-content: center; align-items: center; min-height: 180px; }
+        .upload-area:hover, .upload-area.drag-over { border-color: var(--accent-primary); background: var(--bg-tertiary); }
+        .upload-area.has-file { border-color: var(--success); }
+        .upload-text { font-weight: 600; }
+        .upload-hint { font-size: 0.8rem; color: var(--text-secondary); }
+        .file-info { color: var(--success); font-weight: 600; word-break: break-word; padding: 0 1rem; }
+        .file-input { display: none; }
+        .error-message { background: var(--deleted-bg); color: var(--danger); padding: 0.75rem; border-radius: 8px; margin-top: 1.5rem; }
+
+        .comparison-view { display: flex; flex-direction: column; height: 100vh; }
+        .header { background: var(--bg-primary); padding: 0.75rem 2rem; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); flex-shrink: 0; }
+        .header-logo { height: 28px; }
+        .header-controls { display: flex; align-items: center; gap: 1rem; }
+        .btn-secondary { background: var(--bg-tertiary); color: var(--text-primary); border: 1px solid var(--border-color); }
+        .btn-secondary:hover:not(:disabled) { background: var(--border-color); }
+        .theme-toggle { background: var(--bg-tertiary); border: 1px solid var(--border-color); color: var(--text-secondary); border-radius: 6px; width: 36px; height: 36px; font-size: 1.2rem; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.2s ease; }
+        
+        .main-content { display: flex; flex-grow: 1; overflow: hidden; }
+        .pdf-previews { flex-grow: 1; display: flex; }
+
+        .pdf-column { flex: 1; display: flex; flex-direction: column; border-right: 1px solid var(--border-color); overflow: hidden; min-width: 0; }
+        .pdf-column:last-child { border-right: none; }
+        .pdf-header { padding: 0.75rem 1rem; background: var(--bg-secondary); border-bottom: 1px solid var(--border-color); font-weight: 600; text-align: center; font-size: 0.9rem; flex-shrink: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .pdf-header span { font-size: 0.8rem; color: var(--text-secondary); font-weight: 400; display: block; }
+        .pdf-viewer-container { flex-grow: 1; overflow: auto; padding: 1.5rem; background: var(--bg-secondary); position: relative; }
+        .pdf-canvas { display: block; margin: 0 auto; box-shadow: var(--shadow); border-radius: 4px; }
+        .pdf-highlight-layer { position: absolute; top: 1.5rem; left: 50%; transform: translateX(-50%); pointer-events: none; }
+        .highlight-box { position: absolute; border-radius: 3px; }
+        .highlight-deleted { background: var(--highlight-deleted); }
+        .highlight-added { background: var(--highlight-added); }
+        .highlight-moved { background: var(--highlight-moved); border: 1px solid var(--warning); }
+        .pdf-placeholder, .loader { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; color: var(--text-muted); padding: 1rem; text-align: center;}
+        .spinner { width: 32px; height: 32px; margin-bottom: 1rem; border: 3px solid var(--border-color); border-top-color: var(--accent-primary); border-radius: 50%; animation: spin 1s linear infinite; }
+        @keyframes spin { 100% { transform: rotate(360deg); } }
+
+        .summary-modal-content {
+            background: var(--bg-primary); padding: 0; border-radius: 8px;
+            width: 90%; max-width: 700px; box-shadow: var(--shadow-lg);
+            display: flex; flex-direction: column; max-height: 85vh;
+        }
+        .summary-header { padding: 1rem 1.5rem; border-bottom: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center; }
+        .summary-modal-content h3 { margin: 0; font-size: 1.1rem; font-weight: 600; }
+        .summary-body { overflow-y: auto; padding: 1.5rem; }
+        .summary-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; }
+        .stat-card { background: var(--bg-secondary); padding: 1rem; border-radius: 6px; text-align: center; border-left: 4px solid var(--border-color); }
+        .stat-card.added { border-left-color: var(--success); }
+        .stat-card.deleted { border-left-color: var(--danger); }
+        .stat-card.moved { border-left-color: var(--warning); }
+        .stat-number { font-size: 2rem; font-weight: 700; display: block; line-height: 1; }
+        .stat-card.added .stat-number { color: var(--success); }
+        .stat-card.deleted .stat-number { color: var(--danger); }
+        .stat-card.moved .stat-number { color: var(--warning); }
+        .stat-label { font-size: 0.75rem; color: var(--text-secondary); text-transform: uppercase; font-weight: 600; margin-top: 0.25rem; display: block; }
+        .changes-list-container { margin-top: 2rem; }
+        .changes-list-container h4 { font-size: 1rem; margin-bottom: 1rem; color: var(--text-primary); font-weight: 600; }
+        .change-item { background: var(--bg-secondary); border-radius: 6px; padding: 1rem; margin-bottom: 0.75rem; border: 1px solid var(--border-color); position: relative; }
+        .change-item.change-added { background-color: var(--added-bg); border-color: var(--success); }
+        .change-item.change-deleted { background-color: var(--deleted-bg); border-color: var(--danger); }
+        .change-item.change-moved { background-color: var(--moved-bg); border-color: var(--warning); }
+        .change-badge { display: inline-block; color: white; padding: 0.2rem 0.6rem; font-size: 0.7rem; font-weight: 700; text-transform: uppercase; border-radius: 4px; margin-bottom: 0.75rem; }
+        .change-item.change-added .change-badge { background-color: var(--success); }
+        .change-item.change-deleted .change-badge { background-color: var(--danger); }
+        .change-item.change-moved .change-badge { background-color: var(--warning); }
+        .change-content { color: var(--text-secondary); font-size: 0.9rem; line-height: 1.5; margin: 0; }
+        .change-item.change-added .change-content { color: var(--text-primary); }
+        .change-item.change-deleted .change-content { text-decoration: line-through; }
+        .no-changes { color: var(--text-secondary); text-align: center; padding: 2rem; }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef, Fragment } = React;
+
+        const API_BASE_URL = 'http://localhost:5000';
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        
+        // Define the logo path as a constant
+        const DOVER_LOGO_PATH = "dover-logo.png";
+
+        const Loader = ({ text }) => ( <div className="loader"><div className="spinner"></div><p>{text}</p></div> );
+        
+        const PDFViewer = ({ file, highlights = [], pageNumber = 1, scale = 1.5 }) => {
+            const canvasRef = useRef(null);
+            const [pdf, setPdf] = useState(null);
+            const [status, setStatus] = useState('idle');
+            const [errorMsg, setErrorMsg] = useState('');
+            const [dimensions, setDimensions] = useState({ width: 0, height: 0 });
+
+            useEffect(() => {
+                if (!file) { setStatus('idle'); setPdf(null); return; }
+                setStatus('loading');
+                setErrorMsg('');
+                const fileReader = new FileReader();
+                fileReader.onload = async function() {
+                    try {
+                        const typedarray = new Uint8Array(this.result);
+                        const pdfDoc = await pdfjsLib.getDocument({ data: typedarray }).promise;
+                        if (pdfDoc.isEncrypted) throw new Error('PDF is password-protected.');
+                        setPdf(pdfDoc);
+                    } catch (e) {
+                        console.error("PDF.js Parsing Error:", e);
+                        setErrorMsg(e.message || 'Could not parse the PDF file. It may be corrupt.');
+                        setStatus('error');
+                    }
+                };
+                fileReader.onerror = () => { setErrorMsg('Failed to read file data.'); setStatus('error'); };
+                fileReader.readAsArrayBuffer(file);
+            }, [file]);
+
+            useEffect(() => {
+                if (!pdf) return;
+                const renderPage = async () => {
+                    if (!canvasRef.current) return;
+                    setStatus('rendering');
+                    try {
+                        const page = await pdf.getPage(pageNumber);
+                        const viewport = page.getViewport({ scale });
+                        const canvas = canvasRef.current;
+                        const context = canvas.getContext('2d');
+                        canvas.height = viewport.height;
+                        canvas.width = viewport.width;
+                        setDimensions({ width: viewport.width, height: viewport.height });
+                        await page.render({ canvasContext: context, viewport }).promise;
+                        setStatus('success');
+                    } catch(e) {
+                        console.error("PDF.js Rendering Error:", e);
+                        setErrorMsg(e.message || `Failed to render page ${pageNumber}.`);
+                        setStatus('error');
+                    }
+                };
+                renderPage();
+            }, [pdf, pageNumber, scale]);
+
+            return (
+                <div className="pdf-viewer-container">
+                    {status === 'error' && <div className="pdf-placeholder">{errorMsg}</div>}
+                    {(status === 'loading' || status === 'rendering') && <Loader text={status === 'loading' ? 'Loading File...' : 'Rendering PDF...'} />}
+                    <div style={{ visibility: status === 'success' ? 'visible' : 'hidden' }}>
+                        <canvas ref={canvasRef} className="pdf-canvas" />
+                        <div className="pdf-highlight-layer" style={{ width: dimensions.width, height: dimensions.height }}>
+                            {highlights.map((h, index) => {
+                                let currentBbox = null;
+                                let highlightClass = `highlight-${h.type}`;
+                                if (h.page === pageNumber) currentBbox = h.bbox;
+                                else if (h.type === 'moved' && h.page_original === pageNumber) currentBbox = h.bbox_original;
+                                else if (h.type === 'moved' && h.page_new === pageNumber) currentBbox = h.bbox_new;
+                                if (!currentBbox) return null;
+                                const [x0, y0, x1, y1] = currentBbox;
+                                const style = {
+                                    left: `${x0 * scale}px`, top: `${y0 * scale}px`,
+                                    width: `${(x1 - x0) * scale}px`, height: `${(y1 - y0) * scale}px`,
+                                };
+                                return <div key={index} className={`highlight-box ${highlightClass}`} style={style} />;
+                            })}
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const UploadModal = ({ onCompare, loading, theme, onToggleTheme }) => {
+            const [file1, setFile1] = useState(null);
+            const [file2, setFile2] = useState(null);
+            const [error, setError] = useState('');
+            const file1InputRef = useRef(null);
+            const file2InputRef = useRef(null);
+            const handleFileSelect = (fileNumber, file) => {
+                setError('');
+                if (file && file.type !== 'application/pdf') { setError('Invalid file type. Please upload a PDF.'); return; }
+                if (fileNumber === 1) setFile1(file); else setFile2(file);
+            };
+            const UploadArea = ({ file, fileNum, inputRef }) => (
+                <div className={`upload-area ${file ? 'has-file' : ''}`} onClick={() => inputRef.current.click()}
+                    onDrop={(e) => { e.preventDefault(); handleFileSelect(fileNum, e.dataTransfer.files[0]); }}
+                    onDragOver={(e) => e.preventDefault()} >
+                    <input type="file" accept=".pdf" className="file-input" ref={inputRef}
+                        onChange={(e) => handleFileSelect(fileNum, e.target.files[0])} />
+                    {file ? ( <div className="file-info">{file.name}</div> )
+                         : ( <Fragment><div className="upload-text">{fileNum === 1 ? 'Original Document' : 'Revised Document'}</div><div className="upload-hint">Click or Drag & Drop PDF</div></Fragment> )}
+                </div>
+            );
+            return (
+                <div className="modal-overlay">
+                    <div className="upload-modal-content">
+                        <button className="theme-toggle" onClick={onToggleTheme} style={{position: 'absolute', top: '1.5rem', right: '1.5rem'}}>
+                           {theme === 'light' ? '🌙' : '☀️'}
+                        </button>
+                        <img src={DOVER_LOGO_PATH} alt="Dover Logo" className="upload-logo" />
+                        <h1>Document Comparator</h1>
+                        <p>This tool performs a detailed comparison between two PDF documents, highlighting all textual additions, deletions, and moved content.</p>
+                        <div className="upload-grid">
+                            <UploadArea file={file1} fileNum={1} inputRef={file1InputRef} />
+                            <UploadArea file={file2} fileNum={2} inputRef={file2InputRef} />
+                        </div>
+                        <button className="btn" onClick={() => onCompare(file1, file2)} disabled={!file1 || !file2 || loading}>
+                            {loading ? 'Analyzing...' : 'Compare Documents'}
+                        </button>
+                        {error && <div className="error-message">{error}</div>}
+                    </div>
+                </div>
+            );
+        };
+        
+        const SummaryModal = ({ results, onClose }) => {
+            if (!results) return null;
+            const summary = results.summary || {};
+            return (
+                <div className="modal-overlay" onClick={onClose}>
+                    <div className="summary-modal-content" onClick={(e) => e.stopPropagation()}>
+                        <div className="summary-header">
+                            <h3>Comparison Details</h3>
+                            <button className="btn btn-secondary" onClick={onClose}>Close</button>
+                        </div>
+                        <div className="summary-body">
+                            <div className="summary-stats">
+                                <div className="stat-card added"><span className="stat-number">{summary.added || 0}</span><span className="stat-label">Additions</span></div>
+                                <div className="stat-card deleted"><span className="stat-number">{summary.deleted || 0}</span><span className="stat-label">Deletions</span></div>
+                                <div className="stat-card moved"><span className="stat-number">{summary.moved || 0}</span><span className="stat-label">Moved</span></div>
+                            </div>
+                            <div className="changes-list-container">
+                                <h4>Detailed Changes</h4>
+                                <div className="changes-list">
+                                    {results.changes.length > 0 ? (
+                                        results.changes.map((change, index) => (
+                                            <div key={index} className={`change-item change-${change.type}`}>
+                                                <div className="change-badge">{change.type}</div>
+                                                <p className="change-content">{change.content}</p>
+                                            </div>
+                                        ))
+                                    ) : ( <p className="no-changes">No differences found between documents.</p> )}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+        
+        const App = () => {
+            const [theme, setTheme] = useState('light');
+            const [view, setView] = useState('upload');
+            const [file1, setFile1] = useState(null);
+            const [file2, setFile2] = useState(null);
+            const [loading, setLoading] = useState(false);
+            const [isDownloading, setIsDownloading] = useState(false);
+            const [results, setResults] = useState(null);
+            const [showSummary, setShowSummary] = useState(false);
+            
+            useEffect(() => { document.documentElement.setAttribute('data-theme', theme); }, [theme]);
+
+            const handleCompare = async (f1, f2) => {
+                if (!f1 || !f2) return;
+                setFile1(f1); setFile2(f2); setLoading(true); setResults(null);
+                const formData = new FormData();
+                formData.append('file1', f1); formData.append('file2', f2);
+                try {
+                    const response = await fetch(`${API_BASE_URL}/api/compare`, { method: 'POST', body: formData, mode: 'cors' });
+                    if (!response.ok) throw new Error(`Server error: ${response.status}`);
+                    const data = await response.json();
+                    setResults(data);
+                    setView('compare');
+                } catch (err) {
+                    alert(`Comparison Failed: ${err.message}.`);
+                    setView('upload');
+                } finally { setLoading(false); }
+            };
+
+            const getHighlightsForPDF = (pdfNumber) => {
+                if (!results) return [];
+                if (pdfNumber === 1) return results.changes.filter(c => c.type === 'deleted' || c.type === 'moved');
+                return results.changes.filter(c => c.type === 'added' || c.type === 'moved');
+            };
+
+            const imageToB64 = async (url) => {
+                const response = await fetch(url);
+                const blob = await response.blob();
+                return new Promise((resolve, reject) => {
+                    const reader = new FileReader();
+                    reader.onloadend = () => resolve(reader.result);
+                    reader.onerror = reject;
+                    reader.readAsDataURL(blob);
+                });
+            };
+
+            const createHighlightedImage = async (file, highlights) => {
+                const scale = 1.5;
+                const fileReader = new FileReader();
+                return new Promise((resolve, reject) => {
+                    fileReader.onload = async function() {
+                        try {
+                            const typedarray = new Uint8Array(this.result);
+                            const pdfDoc = await pdfjsLib.getDocument({ data: typedarray }).promise;
+                            const page = await pdfDoc.getPage(1);
+                            const viewport = page.getViewport({ scale });
+                            const canvas = document.createElement('canvas');
+                            const context = canvas.getContext('2d');
+                            canvas.height = viewport.height;
+                            canvas.width = viewport.width;
+                            await page.render({ canvasContext: context, viewport }).promise;
+                            highlights.forEach(h => {
+                                let currentBbox = null;
+                                if (h.page === 1) currentBbox = h.bbox;
+                                else if (h.type === 'moved' && h.page_original === 1) currentBbox = h.bbox_original;
+                                else if (h.type === 'moved' && h.page_new === 1) currentBbox = h.bbox_new;
+                                if(currentBbox) {
+                                    if (h.type === 'added') context.fillStyle = 'rgba(16, 133, 72, 0.3)';
+                                    else if (h.type === 'deleted') context.fillStyle = 'rgba(217, 45, 32, 0.3)';
+                                    else if (h.type === 'moved') context.fillStyle = 'rgba(247, 144, 9, 0.3)';
+                                    const [x0, y0, x1, y1] = currentBbox;
+                                    context.fillRect(x0 * scale, y0 * scale, (x1-x0) * scale, (y1-y0) * scale);
+                                }
+                            });
+                            resolve({imgData: canvas.toDataURL('image/png'), width: canvas.width, height: canvas.height});
+                        } catch (e) { reject(e); }
+                    };
+                    fileReader.onerror = (e) => reject(e);
+                    fileReader.readAsArrayBuffer(file);
+                });
+            };
+
+            const handleDownloadReport = async () => {
+                if (!results) return;
+                setIsDownloading(true);
+                const { jsPDF } = window.jspdf;
+                const doc = new jsPDF('p', 'pt');
+                try {
+                    const logoB64 = await imageToB64(DOVER_LOGO_PATH);
+                    doc.addImage(logoB64, 'PNG', 40, 40, 120, 34);
+                    doc.setFontSize(22).text('Document Comparison Report', 40, 100);
+                    doc.setFontSize(10).setTextColor(100).text(`Generated: ${new Date().toLocaleString()}`, 40, 115);
+                    doc.setDrawColor(221, 221, 221).line(40, 125, 555, 125);
+                    doc.setFontSize(14).setTextColor(0).text('Summary', 40, 150);
+                    doc.setFontSize(11)
+                       .text(`Original Document: ${results.metadata.file1_name}`, 40, 170)
+                       .text(`Revised Document:  ${results.metadata.file2_name}`, 40, 185);
+                    doc.text(`Additions: ${results.summary.added}`, 40, 205)
+                       .text(`Deletions: ${results.summary.deleted}`, 40, 220)
+                       .text(`Moved: ${results.summary.moved}`, 40, 235);
+                    
+                    doc.addPage();
+                    doc.setFontSize(16).text('Original Document with Changes', 40, 60);
+                    const originalImg = await createHighlightedImage(file1, getHighlightsForPDF(1));
+                    const pageWidth = doc.internal.pageSize.getWidth();
+                    const pageHeight = doc.internal.pageSize.getHeight();
+                    const imgWidth = pageWidth - 80;
+                    const imgHeight = originalImg.height * (imgWidth / originalImg.width);
+                    doc.addImage(originalImg.imgData, 'PNG', 40, 80, imgWidth, imgHeight > pageHeight - 100 ? pageHeight - 100 : imgHeight);
+                    
+                    doc.addPage();
+                    doc.setFontSize(16).text('Revised Document with Changes', 40, 60);
+                    const revisedImg = await createHighlightedImage(file2, getHighlightsForPDF(2));
+                    const revisedImgHeight = revisedImg.height * (imgWidth / revisedImg.width);
+                    doc.addImage(revisedImg.imgData, 'PNG', 40, 80, imgWidth, revisedImgHeight > pageHeight - 100 ? pageHeight - 100 : revisedImgHeight);
+
+                    doc.save('Dover-Comparison-Report.pdf');
+                } catch(e) {
+                    console.error("Failed to generate report:", e);
+                    alert("Could not generate the report. See console for details.");
+                } finally {
+                    setIsDownloading(false);
+                }
+            };
+            
+            const toggleTheme = () => setTheme(theme === 'light' ? 'dark' : 'light');
+
+            if (view === 'upload') return <UploadModal onCompare={handleCompare} loading={loading} theme={theme} onToggleTheme={toggleTheme} />;
+            
+            return (
+                <div className="comparison-view">
+                    {showSummary && <SummaryModal results={results} onClose={() => setShowSummary(false)} />}
+                    <header className="header">
+                        <img src={DOVER_LOGO_PATH} alt="Dover Logo" className="header-logo" />
+                        <div className="header-controls">
+                            <button className="btn btn-secondary" onClick={handleDownloadReport} disabled={!results || isDownloading}>
+                                {isDownloading ? 'Generating...' : 'Download Report'}
+                            </button>
+                            <button className="btn btn-secondary" onClick={() => setShowSummary(true)}>
+                               Show Summary
+                            </button>
+                             <button className="btn" onClick={() => { setView('upload'); setResults(null); }}> New Comparison </button>
+                            <button className="theme-toggle" onClick={toggleTheme}>
+                                {theme === 'light' ? '🌙' : '☀️'}
+                            </button>
+                        </div>
+                    </header>
+                    <main className="main-content">
+                        <div className="pdf-previews">
+                            <div className="pdf-column">
+                                <div className="pdf-header">Original Document <span>{file1?.name}</span></div>
+                                <PDFViewer file={file1} highlights={getHighlightsForPDF(1)} />
+                            </div>
+                            <div className="pdf-column">
+                                <div className="pdf-header">Revised Document <span>{file2?.name}</span></div>
+                                <PDFViewer file={file2} highlights={getHighlightsForPDF(2)} />
+                            </div>
+                        </div>
+                    </main>
+                </div>
+            );
+        };
+
+        ReactDOM.render(<App />, document.getElementById('root'));
+    </script>
+</body>
+</html>
